@@ -2,7 +2,7 @@
 
 ## Conversation data
 
-The Pi extension, Claude Code mod, Codex plugin, and Grok Build plugin send selected conversation text to TypeSafe when the package is installed, a key is available from the launch environment, saved settings, or `TYPESAFE_API_KEY` in a `.env` file in the working directory, and the other product gates pass (mode, minimum context, idle session).
+The Pi extension, Claude Code mod, Codex plugin, Grok Build plugin, and Jcode plugin send selected conversation text to TypeSafe when the package is installed, a key is available from the launch environment, saved settings, or `TYPESAFE_API_KEY` in a `.env` file in the working directory, and the other product gates pass (mode, minimum context, idle session).
 Installing the package is that consent; there is no separate sharing toggle.
 With `TYPESAFE_BASE` set in the launch environment, the same request and key go to `<TYPESAFE_BASE>/v1/systemone` instead. The plugin never reads it from saved settings or a working-directory `.env`; a host's own trusted project configuration can still set environment variables, as it can already run hooks. The base must be `https`, or plain `http` only on a loopback host (`127.0.0.1`, `[::1]`, `localhost`), so the key never crosses the network in cleartext; any other value, or one with credentials, a query or a fragment, means no request and no advice.
 Pi and Claude Code can save a key from their settings UI. Codex uses an external settings CLI. Grok can save one only through the shell CLI outside Grok, because Grok appends slash-command arguments to the model. A saved key lives with mode and threshold in the implementation's settings store, with file permissions as restrictive as the host allows.
@@ -27,6 +27,7 @@ The Pi implementation lives only in `packages/pi-extension` and owns its Pi-spec
 The Claude Code implementation lives only in `packages/claude-mod` and owns its `userConfig` options and plugin store.
 The Codex implementation lives only in `packages/codex-plugin` and owns its settings, session records, and request logs under `<CODEX_HOME>/compact-adviser/`.
 The Grok implementation lives only in `packages/grok-plugin` and owns its settings, per-session state, verdicts, diagnostics, and request logs under `${GROK_HOME:-~/.grok}/compact-adviser/`.
+The Jcode implementation lives only in `packages/jcode-plugin` and owns its settings, per-session state, verdicts, diagnostics, request logs, and launcher under `${JCODE_HOME:-~/.jcode}/compact-adviser/`, plus compact-adviser entries under `[hooks]` in `${JCODE_HOME:-~/.jcode}/config.toml`.
 No implementation loads another's runtime or reads another's storage.
 
 ## Verified hosts
@@ -46,7 +47,7 @@ The user's Pi, Claude Code, Codex, or Grok installation is independently managed
 
 The Pi package's development SDK is pinned to **Pi 0.85.1**, matching the verified runtime.
 At verification on 2026-09-17, `npm audit` in `packages/pi-extension` reported 0 vulnerabilities.
-The Claude Code mod, Codex plugin, and Grok plugin have no runtime dependencies; their development dependencies are limited to type-checking, linting, and Node type definitions.
+The Claude Code mod, Codex plugin, Grok plugin, and Jcode plugin have no runtime dependencies; their development dependencies are limited to type-checking, linting, and Node type definitions.
 
 Install Pi runtime dependencies with `--omit=dev --omit=peer` when using Pi's bundled modules.
 The user's Pi provides the core modules at runtime; this repository does not bundle or update that shared installation.

@@ -1,0 +1,174 @@
+// Persistent preferences, with the same semantics as the other hosts' configuration.
+//
+// Jcode's `config.toml` holds Jcode's own `[hooks]` entries, while the adviser's own
+// settings live in `${JCODE_HOME:-~/.jcode}/compact-adviser/settings.json` so unknown keys
+// never pollute Jcode's config and every write is a whole-file atomic rename.
+//
+// `auto` is deliberately not a mode here. Jcode's lifecycle hooks cannot invoke `/compact`
+// directly on an active session, so this host is hint-only.
+
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseProfile } from "./profile.ts";
+
+export type Mode = "hint" | "off";
+export const MODES: readonly Mode[] = ["hint", "off"];
+export const DEFAULT_MINIMUM = 40000;
+export const MAX_SAVED_API_KEY_LENGTH = 1024;
+export const HINT =
+  "Compact adviser: work appears completed or recorded. Run /compact to save tokens.";
+
+export interface Settings {
+  version: 1;
+  mode: Mode;
+  minContextTokens: number;
+  /** Tokens at which the hint floor is fully relaxed; 0 uses the model's window. */
+  contextBudgetTokens: number;
+  logRequests: boolean;
+  /** Saved TypeSafe key; a non-empty `TYPESAFE_API_KEY` in the environment still wins. */
+  typesafeApiKey: string;
+  profile?: string;
+}
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  version: 1,
+  mode: "hint",
+  minContextTokens: DEFAULT_MINIMUM,
+  contextBudgetTokens: 0,
+  logRequests: false,
+  typesafeApiKey: "",
+});
+
+export class SettingsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SettingsError";
+  }
+}
+
+export function parseMinimum(text: string): number {
+  const value = text.trim();
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number <= 0) {
+    throw new SettingsError("Enter a positive whole number of tokens, for example 40000.");
+  }
+  return number;
+}
+
+/** A context budget in tokens, or 0 for "off" (the model's window). */
+export function parseBudget(text: string): number {
+  const value = text.trim();
+  if (value === "off") return 0;
+  const number = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number)) {
+    throw new SettingsError("Enter a whole number of tokens, for example 450000, or off.");
+  }
+  return number;
+}
+
+export function parseMode(text: string): Mode {
+  const value = text.trim().toLowerCase();
+  if (value === "auto") {
+    throw new SettingsError(
+      "Automatic compaction is not available on Jcode: lifecycle hooks cannot run /compact directly. This host is hint-only.",
+    );
+  }
+  if (!MODES.includes(value as Mode)) throw new SettingsError("Choose hint or off.");
+  return value as Mode;
+}
+
+export function parseSavedApiKey(text: string): string {
+  const value = text.trim();
+  if (!value) throw new SettingsError("Enter a TypeSafe API key, or clear it with `key clear`.");
+  if (value.length > MAX_SAVED_API_KEY_LENGTH) {
+    throw new SettingsError("That value is too long to save as a TypeSafe API key.");
+  }
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) {
+      throw new SettingsError("The key cannot contain control characters.");
+    }
+  }
+  return value;
+}
+
+/**
+ * A stored record is either usable or reported. A field of the wrong kind is never silently
+ * replaced: the hook then does nothing at all, which is the contract's "leave context alone".
+ */
+export function parseSettings(value: unknown): Settings {
+  if (value === undefined) return { ...DEFAULT_SETTINGS };
+  const s = value as Partial<Settings> | null;
+  if (!s || typeof s !== "object" || Array.isArray(s) || s.version !== 1) {
+    throw new SettingsError("Cannot read the compact-adviser settings file; no action is taken.");
+  }
+  const mode = s.mode ?? DEFAULT_SETTINGS.mode;
+  if (typeof mode !== "string" || !MODES.includes(mode as Mode)) {
+    throw new SettingsError("Cannot read the compact-adviser mode setting; no action is taken.");
+  }
+  const minimum = s.minContextTokens ?? DEFAULT_MINIMUM;
+  if (typeof minimum !== "number" || !Number.isSafeInteger(minimum) || minimum <= 0) {
+    throw new SettingsError(
+      "Cannot read the compact-adviser minimum context setting; no action is taken.",
+    );
+  }
+  const budget = s.contextBudgetTokens ?? 0;
+  if (typeof budget !== "number" || !Number.isSafeInteger(budget) || budget < 0) {
+    throw new SettingsError(
+      "Cannot read the compact-adviser context budget setting; no action is taken.",
+    );
+  }
+  const logRequests = s.logRequests ?? false;
+  if (typeof logRequests !== "boolean") {
+    throw new SettingsError(
+      "Cannot read the compact-adviser request-log setting; no action is taken.",
+    );
+  }
+  const key = s.typesafeApiKey ?? "";
+  if (typeof key !== "string") {
+    throw new SettingsError(
+      "Cannot read the compact-adviser TypeSafe key setting; no action is taken.",
+    );
+  }
+  parseProfile(s.profile);
+  return {
+    version: 1,
+    mode: mode as Mode,
+    ...(s.profile !== undefined ? { profile: s.profile } : {}),
+    minContextTokens: minimum,
+    contextBudgetTokens: budget,
+    logRequests,
+    typesafeApiKey: key,
+  };
+}
+
+export function readSettings(path: string): Settings {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as { code?: string }).code === "ENOENT") return parseSettings(undefined);
+    throw new SettingsError("Cannot read the compact-adviser settings file; no action is taken.");
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new SettingsError(
+      "The compact-adviser settings file is not valid JSON; no action is taken.",
+    );
+  }
+  return parseSettings(parsed);
+}
+
+/** Whole-file write through a temporary name, so a crashed hook cannot leave half a record. */
+export function writeSettings(path: string, settings: Settings): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = join(dirname(path), `.${process.pid}-${Date.now()}.settings.json`);
+  writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temporary, path);
+}
+
+export function formatTokens(count: number): string {
+  return count.toLocaleString("en-US");
+}

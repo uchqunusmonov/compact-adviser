@@ -6,9 +6,9 @@ Each harness implementation owns its event handling, dependencies, installation,
 ## Semantics
 
 - Modes: `hint` (default), `auto` (explicit experimental opt-in), and `off`.
-A host that gives no process outside the session a way to run `/compact` ships `hint` and `off` only, and says so rather than offering an `auto` it cannot honour. Codex and Grok are such hosts.
+A host that gives no process outside the session a way to run `/compact` ships `hint` and `off` only, and says so rather than offering an `auto` it cannot honour. Codex, Grok, and Jcode are such hosts.
 - The hint is shown to the person, never to the model. A hint is never written into the conversation, returned as hook feedback, or used to keep the agent working.
-- Hint text: Pi, Codex, and Grok display **Compact adviser: work appears completed or recorded. Run /compact to save tokens.** Claude Code's host adds **compact-adviser:**, so the mod supplies only **work appears completed or recorded. Run /compact to save tokens.**
+- Hint text: Pi, Codex, Grok, and Jcode display **Compact adviser: work appears completed or recorded. Run /compact to save tokens.** Claude Code's host adds **compact-adviser:**, so the mod supplies only **work appears completed or recorded. Run /compact to save tokens.**
 - `minContextTokens` defaults to the constant **40000**, is configurable and persists with the selected mode.
 There is no percentage-of-context-window condition.
 - A size threshold makes a checkpoint eligible for judgment; it does not order compaction.
@@ -35,9 +35,11 @@ Invalid values and cancellation preserve existing settings; failed saves are rep
 | `packages/claude-mod` | Claude Code mod (early-access function-hooks API) | Load this package path with `claude --plugin-dir` and `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` |
 | `packages/codex-plugin` | Codex CLI plugin, hint-only | `codex plugin marketplace add` this repository, then `codex plugin add compact-adviser@compact-adviser` |
 | `packages/grok-plugin` | Grok Build plugin, hint-only | `grok plugin install <path> --trust`, then `/compact-adviser-install` for the hooks and a `[ui.status_line]` opt-in for the hint |
+| `packages/jcode-plugin` | Jcode plugin, hint-only | `node packages/jcode-plugin/bin/adviser.ts install` to register `[hooks]` in `${JCODE_HOME:-~/.jcode}/config.toml` |
 
 Pi uses its own agent-directory `compact-adviser.json` and Pi session custom entries.
 The Grok plugin uses its own `${GROK_HOME:-~/.grok}/compact-adviser/settings.json`, plus one file per session for cooldowns and one for the verdict the status line reads; its two halves are separate processes, so nothing is held in memory between them.
+The Jcode plugin uses its own `${JCODE_HOME:-~/.jcode}/compact-adviser/` directory for `settings.json`, per-session cooldowns, verdicts, diagnostics, request logs, and the executable `adviser.sh` launcher registered under `[hooks]` in `${JCODE_HOME:-~/.jcode}/config.toml`.
 The Claude Code mod uses its own `userConfig` options (`mode`, `minContextTokens`, `contextBudgetTokens`, `logRequests`, `profile`, `beforeCompactPrompt`, `typesafeApiKey`) in Claude Code's settings, and its own plugin store for the automatic-mode acknowledgement and per-session cooldowns.
 `beforeCompactPrompt` is Claude Code only and empty by default, so the other hosts are unchanged.
 A non-empty value, and only in confirmed auto mode, runs as one turn before compaction; compaction follows only if that turn ends in a settled answer.

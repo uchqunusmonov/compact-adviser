@@ -17,6 +17,7 @@ on:
       - packages/claude-mod/.claude-plugin/plugin.json
       - packages/codex-plugin/package.json
       - packages/codex-plugin/.codex-plugin/plugin.json
+      - packages/jcode-plugin/package.json
       - .claude-plugin/marketplace.json
 
 concurrency:
@@ -282,3 +283,25 @@ jobs:
 
       - name: e2e-grok-plugin
         run: npm run test:e2e:grok-plugin
+
+  check-jcode-plugin:
+    name: check-jcode-plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Load pinned host versions
+        run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .github/host-versions.env >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION || '24' }}
+          cache: npm
+          cache-dependency-path: packages/jcode-plugin/package-lock.json
+
+      - name: Install Jcode plugin package
+        run: npm --prefix packages/jcode-plugin ci --ignore-scripts
+
+      - name: check-jcode-plugin
+        run: npm run check:jcode-plugin

@@ -12,6 +12,9 @@ import * as codex from "../../codex-plugin/src/profile.ts";
 import { parseSettings } from "../../grok-plugin/lib/config.ts";
 import * as grokJudge from "../../grok-plugin/lib/judge.ts";
 import * as grok from "../../grok-plugin/lib/profile.ts";
+import { parseSettings as parseJcodeSettings } from "../../jcode-plugin/lib/config.ts";
+import * as jcodeJudge from "../../jcode-plugin/lib/judge.ts";
+import * as jcode from "../../jcode-plugin/lib/profile.ts";
 import { ConfigStore } from "../src/config.ts";
 import * as judge from "../src/judge.ts";
 import * as pi from "../src/profile.ts";
@@ -26,8 +29,8 @@ const defaults = {
   ],
 };
 const tailored = { version: 1, coordinationWeight: 0, floors: [[0, 0.6]] };
-const parsers = [pi, claude, codex, grok];
-const judges = [judge, claudeJudge, codexJudge, grokJudge];
+const parsers = [pi, claude, codex, grok, jcode];
+const judges = [judge, claudeJudge, codexJudge, grokJudge, jcodeJudge];
 
 test("profiles preserve default request bytes and decisions across every host", () => {
   const profile = pi.parseProfile(JSON.stringify(defaults));
@@ -120,6 +123,8 @@ test("host settings retain a profile and fail closed on invalid configuration", 
   );
   assert.equal(parseSettings({ version: 1, profile }).profile, profile);
   assert.throws(() => parseSettings({ version: 1, profile: "invalid" }));
+  assert.equal(parseJcodeSettings({ version: 1, profile }).profile, profile);
+  assert.throws(() => parseJcodeSettings({ version: 1, profile: "invalid" }));
 });
 
 test("all real judge transports send selected questions", async () => {
@@ -139,7 +144,7 @@ test("all real judge transports send selected questions", async () => {
     100,
     profile,
   );
-  for (const module of [claudeJudge, codexJudge, grokJudge]) {
+  for (const module of [claudeJudge, codexJudge, grokJudge, jcodeJudge]) {
     await module.judge(
       {},
       "test-key",
@@ -153,6 +158,6 @@ test("all real judge transports send selected questions", async () => {
       profile,
     );
   }
-  assert.equal(bodies.length, 4);
+  assert.equal(bodies.length, 5);
   for (const body of bodies) assert.deepEqual(JSON.parse(body).questions, questions);
 });

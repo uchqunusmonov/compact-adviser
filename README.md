@@ -30,13 +30,13 @@
 
 It uses [Jev](https://typesafe.ai) to instantly judge whether the current session is likely at a boundary that's safe to compact.
 
-It can give you a hint to run `/compact` - or, on Pi and Claude Code, if you opt in, it can run it for you at the right time automatically. Codex CLI and Grok are hint-only: nothing outside their sessions can trigger `/compact`.
+It can give you a hint to run `/compact` - or, on Pi and Claude Code, if you opt in, it can run it for you at the right time automatically. Codex CLI, Grok, and Jcode are hint-only: nothing outside their sessions can trigger `/compact`.
 
 Judgment is two one-sentence Jev questions in one request (is the unit finished; is this hands-on work or coordination), composed in code into one score. The hint floor is 0.90 while the context is mostly empty (through about 10%) and relaxes toward 0.50 by about 90% full - a wrong hint costs most when there is still room. "Full" means the point where the host compacts: on Claude Code that is its auto-compact threshold when enabled, elsewhere the model's window. If you would rather compact well before that (long contexts cost more every turn), set a context budget: the floor then relaxes as the context approaches the smaller of your budget and that point. Automatic mode is the same gate, plus a first-use confirmation.
 
 ## Quick Start
 
-Prerequisites: Node 22+ (22.18+ for Codex and Grok), and one of [Pi](https://pi.dev) 0.82.0 or newer (verified on **0.85.1**), Claude Code 2.1.274 or newer (verified on **2.1.275**), Codex CLI 0.153.0 or newer (verified on **0.153.4**), or [Grok Build](https://docs.x.ai/build/overview) 1.0.34 or newer (verified on **1.0.34**), plus a [TypeSafe API key](https://console.typesafe.ai/settings/keys). Supply it as `TYPESAFE_API_KEY` in the launch environment or put it in the session cwd's `./.env`; Pi and Claude Code can also save it through their settings, while Codex and Grok provide an external compact-adviser CLI. Jev is TypeSafe's structured decision model; this package asks it two one-sentence classification questions and never asks it to write a summary.
+Prerequisites: Node 22+ (22.18+ for Codex, Grok, and Jcode), and one of [Pi](https://pi.dev) 0.82.0 or newer (verified on **0.85.1**), Claude Code 2.1.274 or newer (verified on **2.1.275**), Codex CLI 0.153.0 or newer (verified on **0.153.4**), [Grok Build](https://docs.x.ai/build/overview) 1.0.34 or newer (verified on **1.0.34**), or [Jcode](https://github.com/1jehuang/jcode) 1.1.2 or newer (verified on **1.1.2**), plus a [TypeSafe API key](https://console.typesafe.ai/settings/keys). Supply it as `TYPESAFE_API_KEY` in the launch environment or put it in the session cwd's `./.env`; Pi and Claude Code can also save it through their settings, while Codex, Grok, and Jcode provide an external compact-adviser CLI. Jev is TypeSafe's structured decision model; this package asks it two one-sentence classification questions and never asks it to write a summary.
 
 Installing the package is consent to send eligible checkpoint context to TypeSafe when a key is available and the other product gates pass. With `TYPESAFE_BASE` set, that context and the key go to that base instead.
 
@@ -106,6 +106,24 @@ Then paste the `[ui.status_line]` block `install` printed into the config.toml p
 
 On Grok, save the TypeSafe key as `TYPESAFE_API_KEY` or a cwd `.env`, or with the CLI `key` command from a shell outside Grok. Do not type secrets after a Grok slash command; Grok appends those words to the model.
 
+### Jcode
+
+Jcode is **hint-only**: lifecycle hooks cannot invoke `/compact` directly on an active session, so there is no automatic mode here. It requires Node 22.18+ and runs directly from TypeScript with zero runtime dependencies.
+
+Register the lifecycle hooks (`turn_end`, `post_tool_feedback`, `session_start`, `session_end`) in `${JCODE_HOME:-~/.jcode}/config.toml`:
+
+```sh
+node packages/jcode-plugin/bin/adviser.ts install
+```
+
+`install` writes an executable launcher at `${JCODE_HOME:-~/.jcode}/compact-adviser/adviser.sh` and merges compact-adviser entries into `[hooks]` in `config.toml` idempotently without clobbering existing hooks or other TOML sections. Run `uninstall` to remove them cleanly:
+
+```sh
+node packages/jcode-plugin/bin/adviser.ts uninstall
+```
+
+On Jcode, `turn_end` judges settled turns asynchronously and writes a per-session verdict file; `post_tool_feedback` atomically consumes any pending verdict once and returns the one-line advisory under `[post_tool_feedback]`. Export `COMPACT_ADVISER_DISABLE=1` to silence unattended sessions or workers.
+
 ## If it does nothing
 
 | Symptom | Cause |
@@ -118,6 +136,7 @@ On Grok, save the TypeSafe key as `TYPESAFE_API_KEY` or a cwd `.env`, or with th
 | No hint in Codex | The hook is untrusted (review it in `/hooks`), Node is older than 22.18, or the hook cannot find Node at all - Codex rebuilds its PATH, so set `COMPACT_ADVISER_NODE` to an absolute `node` path |
 | Grok: no hint row at all | `[ui.status_line]` is not set in the `config.toml` `install` named, or Grok is in minimal render mode |
 | Grok: no hint after a completed turn | `/compact-adviser-install` has not run, so no Stop hook is judging |
+| Jcode: no advisory after a completed turn | `install` has not registered `[hooks]` in `${JCODE_HOME:-~/.jcode}/config.toml`, Node is older than 22.18 (set `COMPACT_ADVISER_NODE` if needed), or no follow-up tool call has fired `post_tool_feedback` |
 | Pi print / RPC / JSON, Claude `-p`, or `codex exec` | The adviser stays inert in reliably detected non-interactive sessions |
 | Nothing at all, in any host | `COMPACT_ADVISER_DISABLE` is set to a truthy value |
 
@@ -129,7 +148,7 @@ On Grok, save the TypeSafe key as `TYPESAFE_API_KEY` or a cwd `.env`, or with th
 | `TYPESAFE_BASE` | Replaces the TypeSafe API base URL, `https://api.typesafe.ai` by default; the request goes to `<base>/v1/systemone` with a trailing slash dropped. Read from the launch environment only, never a saved setting or `./.env`. It must be an `https` URL; plain `http` is accepted only for a loopback host (`127.0.0.1`, `[::1]`, `localhost`). Any other value, or one that carries credentials, a query or a fragment, is a configuration error: no request and no advice |
 | `COMPACT_ADVISER_DISABLE` | `1`, `true`, `yes` or `on` (any case) makes the session inert: no TypeSafe request, no hint, no automatic compaction, no command. It wins over a saved `hint` or `auto` mode |
 | `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` | Claude Code only; must be exactly `1` for the mod to load |
-| `COMPACT_ADVISER_NODE` | Codex only; absolute path to a Node 22.18 or newer executable when the hook cannot find one on its rebuilt PATH |
+| `COMPACT_ADVISER_NODE` | Codex and Jcode; absolute path to a Node 22.18 or newer executable when the hook cannot find one on its PATH |
 
 Export `COMPACT_ADVISER_DISABLE=1` for unattended agent sessions, where advice has nobody to read it.
 
@@ -165,7 +184,9 @@ Automatic compaction is available on Pi and Claude Code. On Codex the same judgm
 produces the hint, as a `↳ Hook ·` line in the scrollback. On Grok the two halves are separate
 processes: a `Stop` hook judges and records a verdict, and the `[ui.status_line]` script reads
 that verdict and paints the hint. The Grok hook always allows the stop and prints nothing, so a
-hint can never be fed back to the model.
+hint can never be fed back to the model. On Jcode, `turn_end` judges the persisted session
+transcript and records a per-session verdict, and `post_tool_feedback` atomically consumes that
+verdict once to surface the hint under `[post_tool_feedback]`.
 
 On Claude Code, an optional `beforeCompactPrompt` setting (empty by default; set it in `/config`)
 runs one turn before that automatic compaction, and only after auto mode is confirmed. Set it to
@@ -173,8 +194,8 @@ runs one turn before that automatic compaction, and only after auto mode is conf
 mentions in a prompt a plugin submits, and it rejects a plugin prompt that starts with `/`, so a
 value that starts with `/` is run as a command instead of being sent to the model as text. If you
 send your own prompt or run a command in between, or that turn is interrupted, errors, or does not
-finish within 5 minutes, nothing is compacted. Hint mode, off, and an empty setting are unchanged. Pi, Codex, and
-Grok do not have this setting.
+finish within 5 minutes, nothing is compacted. Hint mode, off, and an empty setting are unchanged. Pi, Codex,
+Grok, and Jcode do not have this setting.
 
 ## Usage
 
@@ -192,6 +213,7 @@ Grok do not have this setting.
 | `/compact-adviser-snooze` / `/compact-adviser-dismiss` (Grok) | Suppress the next three exchanges, or clear the current hint |
 | `/compact-adviser-install` (Grok) | Register the hooks and print the status-line block to paste into the named `config.toml` |
 | `${GROK_HOME:-$HOME/.grok}/compact-adviser/adviser.sh threshold 60000` (Grok shell) | Save an absolute token minimum; `budget <tokens\|off>` saves a context budget; `help` lists the other shell-only settings |
+| `${JCODE_HOME:-$HOME/.jcode}/compact-adviser/adviser.sh status` (Jcode shell) | Manage Jcode hooks and settings (`install`, `uninstall`, `status`, `mode hint\|off`, `threshold`, `budget`, `key`, `log on\|off`, `snooze`, `dismiss`) |
 
 On Codex the same commands are arguments to the plugin's `src/cli.ts` (`status`, `hint`, `off`,
 `threshold`, `budget <tokens|off>`, `log on|off`, `key set|clear|status`) rather than a slash
@@ -200,7 +222,7 @@ snooze or dismiss: the CLI cannot tell which session is current.
 
 ## Judge profiles
 
-An optional [judge profile](docs/judge-profiles.md) changes the two questions, score weight, or floor schedule without changing shipped defaults. All four hosts accept the same bounded JSON string in the `profile` setting. Keep hint mode while evaluating a profile. Invalid profiles disable advice, and loading a profile never grants automatic-mode consent.
+An optional [judge profile](docs/judge-profiles.md) changes the two questions, score weight, or floor schedule without changing shipped defaults. All five hosts accept the same bounded JSON string in the `profile` setting. Keep hint mode while evaluating a profile. Invalid profiles disable advice, and loading a profile never grants automatic-mode consent.
 
 ## Eval
 
